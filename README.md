@@ -8,11 +8,13 @@ vault, three checks must pass — recipient allowlist, per-payment cap, and a
 rolling daily cap. Anything else is rejected on-chain, so a mistaken or
 oversized transfer cannot drain savings.
 
-## Status (2026-12-14)
-- Skeleton: Soroban contract source (`contracts/spend-guard`), JS mirror of the
+## Status (2026-12-15)
+- Soroban contract source (`contracts/spend-guard`), JS mirror of the
   guard logic with unit tests (`web/guard.js`, `test/`), demo page (`web/`).
-- Not yet: contract compiled/deployed to Stellar testnet (no Rust toolchain on
-  the build box yet), wallet connect in demo. Those are the next steps before
+- Contract compiles: `cargo build --target wasm32v1-none --release` succeeds
+  (spend_guard.wasm, 8.7K); JS mirror unit tests pass 3/3.
+- Not yet: deployed to Stellar testnet (CLI deploy connection issue, being
+  worked on), wallet connect in demo. Those are the next steps before
   the 2026-12-19 internal deadline; this repo does not claim a live deployment.
 
 ## Run the logic tests
