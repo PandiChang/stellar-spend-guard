@@ -1,8 +1,13 @@
 [package]
 name="spend-guard"
-version="0.1.0"
+version="0.2.0"
 edition="2021"
+description="Stellar Spend Guard: Soroban savings-side payment guard (allowlist + caps + timelocked raises)"
+license="MIT"
 [lib]
-crate-type=["cdylib"]
+crate-type=["cdylib","rlib"]
 [dependencies]
 soroban-sdk="22"
+[dev-dependencies]
+soroban-sdk={version="22",features=["testutils"]}
+ed25519-dalek="=2.2.0" # pin: soroban-env-host 22 testutils breaks with dalek 3

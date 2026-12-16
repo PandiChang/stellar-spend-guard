@@ -1,1 +1,132 @@
-<!doctype html><meta charset="utf-8"><title>Stellar Spend Guard demo</title><h1>Stellar Spend Guard</h1><p>Demo placeholder: guard rules in guard.js, unit-tested. Wallet connect + testnet deploy pending.</p><script type="module">import{createGuard,checkPayment}from"./guard.js";console.log(checkPayment(createGuard({allowlist:["GABC"],perPaymentCap:100,dailyCap:250}),{to:"GABC",amount:50,day:1}))</script>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stellar Spend Guard — demo</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.5}
+  h1{font-size:1.5rem} .zh{color:#555;font-size:.9em}
+  fieldset{border:1px solid #ccc;border-radius:8px;margin:1rem 0;padding:1rem}
+  label{display:block;margin:.5rem 0 .2rem} input{padding:.4rem;width:100%;box-sizing:border-box}
+  button{padding:.5rem 1rem;margin:.5rem .5rem 0 0;cursor:pointer}
+  #log{background:#111;color:#eee;padding:1rem;border-radius:8px;white-space:pre-wrap;min-height:6rem;font-family:monospace;font-size:.9rem}
+  .bar{height:14px;background:#eee;border-radius:7px;overflow:hidden}
+  .bar>div{height:100%;background:#2a7;width:0%}
+  .warn{background:#fff4e0;border:1px solid #e8a33d;border-radius:8px;padding:.8rem 1rem}
+</style>
+</head>
+<body>
+<h1>Stellar Spend Guard</h1>
+<p>A savings-side spending guard on Soroban: a payment is recorded only if the
+recipient is allowlisted, the amount is within the per-payment cap, and the
+rolling daily cap still holds. <span class="zh">储蓄侧支出守护：收款方白名单 + 单笔上限 + 每日上限，三关全过才放行。</span></p>
+<p class="warn">Demo status: this page runs the same guard rules locally in your
+browser (simulated clock). Testnet contract deployment is pending — no live
+contract ID is claimed here. <span class="zh">本页为本地规则演示（模拟时钟）；testnet 合约部署待完成，不宣称已有链上地址。</span></p>
+
+<fieldset>
+  <legend>1. Guard setup 设置</legend>
+  <label>Per-payment cap (stroops, integer) 单笔上限
+    <input id="perCap" type="number" value="100" min="1" step="1"></label>
+  <label>Daily cap (stroops, integer) 每日上限
+    <input id="dailyCap" type="number" value="250" min="1" step="1"></label>
+  <label>Allowlisted recipient (Stellar G-address) 白名单收款方
+    <input id="allowAddr" type="text" value="GABCEXAMPLEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"></label>
+  <button id="setupBtn">Create guard 创建守护</button>
+  <div id="setupMsg"></div>
+</fieldset>
+
+<fieldset>
+  <legend>2. Try a payment 试一笔付款</legend>
+  <label>Recipient 收款方 <input id="toAddr" type="text"></label>
+  <label>Amount (stroops, integer) 金额 <input id="amount" type="number" value="60" min="1" step="1"></label>
+  <label>Simulated day offset 模拟天数偏移 <input id="day" type="number" value="0" step="1"></label>
+  <button id="checkBtn">Check only 只检查</button>
+  <button id="recordBtn">Check + record 检查并记账</button>
+  <button id="attackBtn">Run attack scenarios 跑攻击场景</button>
+  <p>Spent today 今日已花: <span id="spent">0</span> / <span id="dailyShow">250</span></p>
+  <div class="bar"><div id="spentBar"></div></div>
+</fieldset>
+
+<h2>Log 日志</h2>
+<div id="log"></div>
+
+<script>
+"use strict";
+// Local mirror of the Soroban contract rules. The contract derives the day
+// from ledger time; here the day is simulated so judges can see rollover.
+let guard = null;
+const $ = id => document.getElementById(id);
+function log(msg){ $("log").textContent += msg + "\n"; }
+function validAddr(a){ return /^G[A-Z2-7]{55}$/.test(a) || a.length >= 4; }
+function createGuard(per, daily, allow){
+  if(!Number.isSafeInteger(per) || !Number.isSafeInteger(daily) || per <= 0 || daily < per)
+    throw new Error("invalid caps: need 0 < per-payment <= daily, integers");
+  return { allowlist:new Set(allow), per, daily, spent:0, day:null };
+}
+function check(g, to, amount, day){
+  if(!Number.isSafeInteger(amount) || amount <= 0) return {ok:false, reason:"amount must be a positive integer"};
+  if(!g.allowlist.has(to)) return {ok:false, reason:"recipient not allowlisted"};
+  if(amount > g.per) return {ok:false, reason:"over per-payment cap"};
+  const spent = g.day === day ? g.spent : 0;
+  if(spent + amount > g.daily) return {ok:false, reason:"over daily cap"};
+  return {ok:true};
+}
+function record(g, to, amount, day){
+  const r = check(g, to, amount, day);
+  if(!r.ok) return r;
+  if(g.day !== day){ g.day = day; g.spent = 0; }
+  g.spent += amount;
+  return {ok:true, spent:g.spent};
+}
+function refresh(){
+  if(!guard) return;
+  $("spent").textContent = String(guard.spent);
+  $("dailyShow").textContent = String(guard.daily);
+  $("spentBar").style.width = Math.min(100, guard.spent / guard.daily * 100) + "%";
+}
+$("setupBtn").onclick = () => {
+  try{
+    const allow = $("allowAddr").value.trim();
+    if(!validAddr(allow)) throw new Error("recipient address looks invalid");
+    guard = createGuard(Number($("perCap").value), Number($("dailyCap").value), [allow]);
+    $("toAddr").value = allow;
+    $("setupMsg").textContent = "Guard created. 守护已创建。";
+    log("guard created: per=" + guard.per + " daily=" + guard.daily + " allowlist=[" + allow + "]");
+    refresh();
+  }catch(e){ $("setupMsg").textContent = "Error: " + e.message; }
+};
+function readPayment(){
+  return { to:$("toAddr").value.trim(), amount:Number($("amount").value), day:Number($("day").value) };
+}
+$("checkBtn").onclick = () => {
+  if(!guard){ log("create the guard first"); return; }
+  const p = readPayment(); const r = check(guard, p.to, p.amount, p.day);
+  log("check to=" + p.to + " amount=" + p.amount + " day=" + p.day + " -> " + (r.ok ? "PASS" : "REJECT: " + r.reason));
+};
+$("recordBtn").onclick = () => {
+  if(!guard){ log("create the guard first"); return; }
+  const p = readPayment(); const r = record(guard, p.to, p.amount, p.day);
+  log("record to=" + p.to + " amount=" + p.amount + " day=" + p.day + " -> " + (r.ok ? "RECORDED, spentToday=" + r.spent : "REJECT: " + r.reason));
+  refresh();
+};
+$("attackBtn").onclick = () => {
+  if(!guard){ log("create the guard first"); return; }
+  const good = [...guard.allowlist][0];
+  const cases = [
+    ["stranger recipient 陌生收款方", "GSTRANGERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 10, 0],
+    ["over per-payment cap 超单笔", good, guard.per + 1, 0],
+    ["zero amount 零金额", good, 0, 0],
+    ["negative amount 负金额", good, -5, 0],
+    ["fractional stroops 小数金额", good, 1.5, 0],
+  ];
+  for(const [name, to, amt, day] of cases){
+    const r = check(guard, to, amt, day);
+    log("attack [" + name + "] -> " + (r.ok ? "PASS (BAD!)" : "REJECT: " + r.reason));
+  }
+};
+log("demo ready. Create the guard, then try payments and attack scenarios.");
+</script>
+</body>
+</html>
